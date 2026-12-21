@@ -17,7 +17,7 @@ button,.bm,.filebtn{font:inherit;font-weight:600;min-height:44px;border-radius:1
 .sheet .ghost{background:var(--line);color:var(--ink)}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #ffd54a;outline-offset:2px}
 .status-line{font-size:13px;margin-top:8px;opacity:.9}
-#map{height:42vh;min-height:240px;background:#333}
+#map{height:50vh;min-height:280px;background:#333}
 main{padding:10px 14px 60px;max-width:760px;margin:0 auto}
 .summary{display:flex;flex-direction:column;gap:8px;margin:6px 0 12px}
 .summary b{font-size:17px}
