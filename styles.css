@@ -54,3 +54,9 @@ h2{font-size:15px;margin:22px 0 4px;color:var(--muted)}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 .pin.alt{background:#6b7280}
 .pin.man{background:#0b6fb8}
+.pinctl{display:flex;flex-direction:column;gap:6px;align-items:flex-start;margin-bottom:14px!important}
+.pinctl button{font-size:17px;font-weight:800;min-height:52px;padding:12px 18px;border-radius:26px;background:#0b6fb8;color:#fff;box-shadow:0 3px 10px rgba(0,0,0,.45);border:2px solid #fff}
+.pinctl button.on{background:#1b8a3a}
+.pinhint{background:rgba(0,0,0,.78);color:#fff;font-size:15px;padding:8px 12px;border-radius:10px;max-width:72vw}
+#map.picking,#map.picking .leaflet-interactive{cursor:crosshair}
+.pin.auto{background:rgba(79,195,247,.85);color:#003049;width:22px;height:22px;font-size:11px}

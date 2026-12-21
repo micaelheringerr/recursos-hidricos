@@ -4,10 +4,10 @@
  */
 (function () {
   'use strict';
-  var VERSION = 'beta 0.8';
+  var VERSION = 'beta 1.0';
   var SISGEO_ORIGIN = 'https://sisgeo.cbmerj.rj.gov.br';
   var $ = function (id) { return document.getElementById(id); };
-  var state = { sisgeo: null, center: null, result: null, picking: false, busy: false };
+  var state = { sisgeo: null, center: null, result: null, picking: false, busy: false, manual: [] };
 
   // ---------- armazenamento local (IndexedDB, com localStorage de reserva) ----------
   var dbp = null;
@@ -160,6 +160,17 @@
     map.on('baselayerchange', function (e) { try { localStorage.setItem('rh:base', e.name); } catch (x) { } esriLayers[0] = e.layer; });
     useGoogleTiles();
     layer = L.layerGroup().addTo(map);
+    var PinCtl = L.Control.extend({
+      options: { position: 'bottomleft' },
+      onAdd: function () {
+        var d = L.DomUtil.create('div', 'pinctl');
+        d.innerHTML = '<div id="pinHint" class="pinhint" hidden>Toque no mapa onde há água (piscina, caixa d\'água, lago…)</div><button type="button" id="btnWaterMap">📌 Marcar água no mapa</button>';
+        L.DomEvent.disableClickPropagation(d);
+        d.querySelector('button').addEventListener('click', function () { setPickingWater(!state.pickingWater); });
+        return d;
+      }
+    });
+    pinCtl = new PinCtl().addTo(map);
     map.on('click', function (e) {
       if (state.pickingWater) { addManual(e.latlng.lat, e.latlng.lng); return; }
       if (!state.picking) return;
@@ -171,15 +182,17 @@
   function drawMap(center, radius, items, keepView) {
     if (!map) return;
     layer.clearLayers();
-    L.circle([center.lat, center.lng], { radius: radius, color: '#ffd54a', weight: 2, fill: false, dashArray: '6 6' }).addTo(layer);
-    centerMarker = L.marker([center.lat, center.lng], { icon: pin('🔥', 'fire'), zIndexOffset: 1000 }).addTo(layer).bindPopup('Local do socorro');
+    if (center) {
+      L.circle([center.lat, center.lng], { radius: radius, color: '#ffd54a', weight: 2, fill: false, dashArray: '6 6', interactive: false }).addTo(layer);
+      centerMarker = L.marker([center.lat, center.lng], { icon: pin('🔥', 'fire'), zIndexOffset: 1000 }).addTo(layer).bindPopup('Local do socorro');
+    }
     items.forEach(function (it, i) {
-      L.marker([it.lat, it.lng], { icon: pin(String(i + 1), it.cat === 'inop' ? 'alt' : (it.manual ? 'man' : '')) }).addTo(layer)
-        .bindPopup('<b>' + (i + 1) + '. ' + esc(it.kind) + '</b><br>' + esc(it.name || it.addr || '') + '<br>' + RH.fmtDist(it.d) + '<br><a href="' + esc(RH.routeUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">Rota</a>');
+      L.marker([it.lat, it.lng], { icon: pin(String(i + 1), it.cat === 'inop' ? 'alt' : (it.manual ? 'man' : (it.src === 'Satélite' ? 'auto' : ''))) }).addTo(layer)
+        .bindPopup('<b>' + (i + 1) + '. ' + esc(it.kind) + '</b><br>' + esc(it.name || it.addr || '') + '<br>' + (it.d == null ? '' : RH.fmtDist(it.d)) + '<br><a href="' + esc(RH.routeUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">Rota</a>');
     });
-    if (keepView) return;
+    if (keepView || !center) return;
     var b = L.latLng(center.lat, center.lng).toBounds(radius * 2);
-    items.forEach(function (it) { b.extend([it.lat, it.lng]); });
+    items.forEach(function (it) { if (it.src !== 'Satélite') b.extend([it.lat, it.lng]); });
     map.invalidateSize();
     map.fitBounds(b, { padding: [24, 24], maxZoom: 18 });
   }
@@ -221,19 +234,24 @@
 
   // ---------- resultado ----------
   function ordered(res) {
-    // piscinas e água primeiro em empate de distância; hidrante inoperante vai para o fim
-    var main = res.items.filter(function (it) { return it.cat !== 'inop'; });
-    var inop = res.items.filter(function (it) { return it.cat === 'inop'; });
-    return { main: main, inop: inop };
+    // lista principal: SISGEO, mapa (OSM/Google) e pontos marcados por você. Piscinas automáticas do satélite ficam à parte, para conferir.
+    state.manual.forEach(function (it) { it.d = res.center ? RH.hav(res.center.lat, res.center.lng, it.lat, it.lng) : null; });
+    var base = res.items.filter(function (it) { return !it.manual; });
+    var auto = base.filter(function (it) { return it.src === 'Satélite'; });
+    var main = base.filter(function (it) { return it.cat !== 'inop' && it.src !== 'Satélite'; }).concat(state.manual)
+      .sort(function (a, b) { return (a.d == null ? 1e9 : a.d) - (b.d == null ? 1e9 : b.d); });
+    var inop = base.filter(function (it) { return it.cat === 'inop'; });
+    return { main: main, inop: inop, auto: auto };
   }
   function itemHtml(it, n, alt) {
     var img = thumb(it);
     var links = '<a href="' + esc(RH.routeUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">🧭 Rota</a>' +
       '<a href="' + esc(RH.svUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">👁 Street View</a>' +
       '<button type="button" data-goto="' + n + '">🗺 No mapa</button>' +
-      (it.manual ? '<button type="button" data-del="' + n + '">✖ Remover</button>' : '');
+      (it.manual ? '<button type="button" data-del="' + n + '">✖ Remover</button>' : '') +
+      (it.src === 'Satélite' ? '<button type="button" data-ok="' + n + '">✔ É água</button>' : '');
     return '<article class="item"><div class="n' + (alt ? ' alt' : '') + '">' + n + '</div><div>' +
-      '<div class="head"><span class="kind">' + esc(it.icon || '') + ' ' + esc(it.kind) + '</span><span class="dist">' + esc(RH.fmtDist(it.d)) + '</span></div>' +
+      '<div class="head"><span class="kind">' + esc(it.icon || '') + ' ' + esc(it.kind) + '</span><span class="dist">' + (it.d == null ? '' : esc(RH.fmtDist(it.d))) + '</span></div>' +
       (it.name ? '<div>' + esc(it.name) + '</div>' : '') +
       (it.addr ? '<div class="sub">' + esc(it.addr) + '</div>' : '') +
       (it.extra ? '<div class="sub">' + esc(it.extra) + '</div>' : '') +
@@ -242,38 +260,43 @@
       '<div class="pic"><img loading="lazy" alt="Imagem do local" src="' + esc(img) + '"><i></i></div>' +
       '<div class="links">' + links + '</div></div></article>';
   }
-  async function addManual(lat, lng) {
-    var res = state.result; if (!res) return;
-    state.manualN = (state.manualN || 0) + 1;
-    var it = { cat: 'manual', icon: '📌', kind: 'Ponto marcado por você', name: '', addr: 'buscando endereço…', extra: '', lat: lat, lng: lng, src: 'Marcado no satélite', confirmado: false, manual: true };
-    it.d = RH.hav(res.center.lat, res.center.lng, lat, lng);
-    res.items.push(it); res.items.sort(function (a, b) { return a.d - b.d; });
-    render(res, true);
-    toast('Ponto marcado a ' + RH.fmtDist(it.d) + '. Toque em outro lugar para marcar mais.');
+  function emptyResult() { return { center: null, radius: +$('radius').value || 300, items: [], unresolved: [], beyond: [], notes: [] }; }
+  async function addManual(lat, lng, from) {
+    if (!state.result) state.result = emptyResult();
+    var it = { cat: 'manual', icon: '📌', kind: from ? from.kind.replace('vista no satélite', 'confirmada por você') : 'Ponto de água marcado por você', name: '', addr: 'buscando endereço…', extra: from ? from.extra : '', lat: lat, lng: lng, src: 'Marcado por você', confirmado: true, manual: true, thumbZoom: 0.45 };
+    state.manual.push(it);
+    render(state.result, true);
+    var d = state.result.center ? RH.hav(state.result.center.lat, state.result.center.lng, lat, lng) : null;
+    toast('📌 Ponto marcado' + (d != null ? ' a ' + RH.fmtDist(d) : '') + '. Toque em outro lugar para marcar mais.');
     it.addr = (await RH.reverseLabel(lat, lng)) || (lat.toFixed(5) + ', ' + lng.toFixed(5));
-    render(res, true);
+    render(state.result, true);
   }
+  var pinCtl;
   function setPickingWater(on) {
     state.pickingWater = on;
-    var b = document.getElementById('btnWater');
-    if (b) b.textContent = on ? '✅ Terminar de marcar' : '📌 Marcar fonte no satélite';
-    if (on) { toast('Aproxime o satélite e toque onde está a piscina, caixa d\'água ou outra fonte.', 5000); $('map').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    if (on) { state.picking = false; $('btnPick').textContent = '👆 Marcar no mapa'; }
+    var label = on ? '✅ Concluir marcação' : '📌 Marcar água no mapa';
+    ['btnWater', 'btnWaterMap'].forEach(function (id) { var b = document.getElementById(id); if (b) { b.textContent = label; b.classList.toggle('on', on); } });
+    $('map').classList.toggle('picking', on);
+    var hint = document.getElementById('pinHint'); if (hint) hint.hidden = !on;
   }
   function render(res, keepView) {
-    var o = ordered(res), all = o.main.concat(o.inop);
+    var o = ordered(res), all = o.main.concat(o.inop).concat(o.auto);
     state.shown = all;
     var close = o.main.filter(function (it) { return it.d <= 300; }).length;
-    var h = '<div class="summary"><b>🔥 ' + esc(res.center.label) + '</b>' +
-      '<span class="muted">' + o.main.length + ' fonte(s) em ' + RH.fmtDist(res.radius) + (close ? ' · ' + close + ' a menos de 300 m' : '') + '</span>' +
+    var h = '<div class="summary">' + (res.center ? '<b>🔥 ' + esc(res.center.label) + '</b>' +
+      '<span class="muted">' + o.main.length + ' fonte(s) em ' + RH.fmtDist(res.radius) + (close ? ' · ' + close + ' a menos de 300 m' : '') + '</span>'
+      : '<b>📌 Pontos de água marcados por você (' + o.main.length + ')</b><span class="muted">Busque o endereço do socorro para ver as distâncias.</span>') +
       '<div class="row"><button type="button" class="wa" id="btnWa">📤 Enviar no WhatsApp</button><button type="button" class="ghost" id="btnCopy" style="background:var(--line);color:var(--ink)">Copiar texto</button></div>' +
-      '<button type="button" id="btnWater" class="ghost" style="background:#0b6fb8;color:#fff">' + (state.pickingWater ? '✅ Terminar de marcar' : '📌 Marcar fonte no satélite') + '</button>';
+      '<button type="button" id="btnWater" class="ghost" style="background:#0b6fb8;color:#fff">' + (state.pickingWater ? '✅ Concluir marcação' : '📌 Marcar água no mapa') + '</button>';
     if (state.cands && state.cands.length > 1 && state.cands[0] === res.center) {
       h += '<details><summary class="small muted">Não é esse local? Ver outras opções</summary>' + state.cands.slice(1).map(function (c, i) {
         return '<button type="button" class="cand" data-cand="' + (i + 1) + '">' + esc(c.label) + '</button>';
       }).join('') + '</details>';
     }
     h += '</div>';
-    if (!o.main.length) h += '<div class="progress">Nenhuma fonte encontrada nesse raio. Aumente o raio ou confira o satélite no mapa acima.</div>';
+    if (!o.main.length) h += '<div class="progress">Nenhuma fonte confirmada nesse raio. Use 📌 <b>Marcar água no mapa</b> para marcar uma piscina ou caixa d\'água que você vê no satélite, ou confira as possíveis piscinas abaixo.</div>';
+    if (state.manual.length) h += '<p><button type="button" id="btnClearPins" class="ghost" style="background:var(--line);color:var(--ink)">Apagar meus pontos marcados (' + state.manual.length + ')</button></p>';
     h += o.main.map(function (it, i) { return itemHtml(it, i + 1); }).join('');
     if (res.unresolved.length) {
       h += '<h2>Cadastros do SISGEO nas ruas em volta, sem posição no mapa</h2>' + res.unresolved.slice(0, 12).map(function (it) {
@@ -281,6 +304,11 @@
           (it.extra ? '<div class="sub">' + esc(it.extra) + '</div>' : '') +
           '<div class="links"><a href="' + esc(RH.routeUrlAddr(String(it.logradouro || '') + ', Rio de Janeiro - RJ')) + '" target="_blank" rel="noopener">🧭 Rota pelo endereço</a></div></div></article>';
       }).join('');
+    }
+    if (o.auto.length) {
+      h += '<details><summary><h2 style="display:inline">Possíveis piscinas detectadas no satélite (' + o.auto.length + ') · conferir na foto</h2></summary>' +
+        '<p class="small muted">Detecção automática por cor: pode confundir com telhado ou carro azul. Se for água mesmo, toque em ✔ É água para ir para a lista.</p>' +
+        o.auto.map(function (it, i) { return itemHtml(it, o.main.length + o.inop.length + i + 1, true); }).join('') + '</details>';
     }
     if (o.inop.length) {
       h += '<details><summary><h2 style="display:inline">Hidrantes inoperantes (' + o.inop.length + ')</h2></summary>' +
@@ -300,9 +328,9 @@
 
   function shareText(res) {
     var o = ordered(res);
-    var L1 = ['🚒 *RECURSOS HÍDRICOS*', '🔥 ' + res.center.label, '📍 https://maps.google.com/?q=' + res.center.lat.toFixed(6) + ',' + res.center.lng.toFixed(6), 'Raio ' + RH.fmtDist(res.radius), ''];
+    var L1 = ['🚒 *RECURSOS HÍDRICOS*'].concat(res.center ? ['🔥 ' + res.center.label, '📍 https://maps.google.com/?q=' + res.center.lat.toFixed(6) + ',' + res.center.lng.toFixed(6), 'Raio ' + RH.fmtDist(res.radius)] : []).concat(['']);
     o.main.slice(0, 12).forEach(function (it, i) {
-      L1.push((i + 1) + '. ' + (it.icon || '') + ' *' + it.kind + '*' + (it.name ? ': ' + it.name : (it.manual && it.addr ? ': ' + it.addr : '')) + ' – *' + RH.fmtDist(it.d) + '*' + (it.extra ? ' (' + it.extra + ')' : '') + (it.approx ? ' ⚠️ posição aproximada' : ''));
+      L1.push((i + 1) + '. ' + (it.icon || '') + ' *' + it.kind + '*' + (it.name ? ': ' + it.name : (it.manual && it.addr ? ': ' + it.addr : '')) + (it.d == null ? '' : ' – *' + RH.fmtDist(it.d) + '*') + (it.extra ? ' (' + it.extra + ')' : '') + (it.approx ? ' ⚠️ posição aproximada' : ''));
       L1.push(RH.routeUrl(it.lat, it.lng));
     });
     if (!o.main.length) L1.push('Nenhuma fonte encontrada no raio.');
@@ -338,6 +366,7 @@
     });
     $('btnPick').addEventListener('click', function () {
       state.picking = !state.picking;
+      if (state.picking) setPickingWater(false);
       this.textContent = state.picking ? '✋ Toque no mapa…' : '👆 Marcar no mapa';
       if (state.picking) { state.cands = null; toast('Toque no mapa no local do socorro.'); $('map').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
     });
@@ -347,10 +376,16 @@
       if (t.id === 'btnCopy') return copy(shareText(state.result), 'Texto copiado.');
       if (t.id === 'btnWater') return setPickingWater(!state.pickingWater);
       if (t.dataset.del) {
-        var del = state.shown[+t.dataset.del - 1], arr = state.result.items;
-        if (del && arr.indexOf(del) >= 0) arr.splice(arr.indexOf(del), 1);
+        var del = state.shown[+t.dataset.del - 1];
+        if (del && state.manual.indexOf(del) >= 0) state.manual.splice(state.manual.indexOf(del), 1);
         return render(state.result, true);
       }
+      if (t.dataset.ok) {
+        var ok = state.shown[+t.dataset.ok - 1]; if (!ok) return;
+        var arr = state.result.items; if (arr.indexOf(ok) >= 0) arr.splice(arr.indexOf(ok), 1);
+        return addManual(ok.lat, ok.lng, ok);
+      }
+      if (t.id === 'btnClearPins') { state.manual = []; return render(state.result, true); }
       if (t.dataset.cand) return runAt(state.cands[+t.dataset.cand]);
       if (t.dataset.goto) {
         var it = state.shown[+t.dataset.goto - 1]; if (!it || !map) return;
