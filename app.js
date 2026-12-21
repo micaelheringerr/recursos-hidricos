@@ -142,12 +142,22 @@
   function initMap() {
     if (!window.L) { $('map').textContent = 'Mapa indisponível.'; return; }
     map = L.map('map', { zoomControl: true, attributionControl: true }).setView([-22.91, -43.35], 11);
-    esriLayers = [
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri World Imagery' }),
+    var ref = [
       L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, opacity: 0.8 }),
       L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19 })
     ];
+    var bases = {
+      'Satélite nítido (Esri Clarity)': L.tileLayer('https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri World Imagery (Clarity)' }),
+      'Satélite padrão (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri World Imagery' })
+    };
+    var pref = '';
+    try { pref = localStorage.getItem('rh:base') || ''; } catch (e) { }
+    var first = bases[pref] || bases['Satélite nítido (Esri Clarity)'];
+    var refGroup = L.layerGroup(ref);
+    esriLayers = [first, refGroup];
     esriLayers.forEach(function (l) { l.addTo(map); });
+    L.control.layers(bases, { 'Nomes de ruas': refGroup }, { position: 'topright', collapsed: true }).addTo(map);
+    map.on('baselayerchange', function (e) { try { localStorage.setItem('rh:base', e.name); } catch (x) { } esriLayers[0] = e.layer; });
     useGoogleTiles();
     layer = L.layerGroup().addTo(map);
     map.on('click', function (e) {
