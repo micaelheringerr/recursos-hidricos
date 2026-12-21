@@ -53,3 +53,4 @@ h2{font-size:15px;margin:22px 0 4px;color:var(--muted)}
 .pin.fire{background:#ff6d00;width:30px;height:30px;font-size:16px}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 .pin.alt{background:#6b7280}
+.pin.man{background:#0b6fb8}

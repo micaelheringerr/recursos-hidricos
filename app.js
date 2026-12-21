@@ -115,21 +115,23 @@
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19 }).addTo(map);
     layer = L.layerGroup().addTo(map);
     map.on('click', function (e) {
+      if (state.pickingWater) { addManual(e.latlng.lat, e.latlng.lng); return; }
       if (!state.picking) return;
       state.picking = false; $('btnPick').textContent = '👆 Marcar no mapa';
       runAt({ lat: e.latlng.lat, lng: e.latlng.lng, label: '' });
     });
   }
   function pin(html, cls) { return L.divIcon({ className: '', html: '<div class="pin ' + (cls || '') + '">' + html + '</div>', iconSize: [30, 30], iconAnchor: [15, 15] }); }
-  function drawMap(center, radius, items) {
+  function drawMap(center, radius, items, keepView) {
     if (!map) return;
     layer.clearLayers();
     L.circle([center.lat, center.lng], { radius: radius, color: '#ffd54a', weight: 2, fill: false, dashArray: '6 6' }).addTo(layer);
     centerMarker = L.marker([center.lat, center.lng], { icon: pin('🔥', 'fire'), zIndexOffset: 1000 }).addTo(layer).bindPopup('Local do socorro');
     items.forEach(function (it, i) {
-      L.marker([it.lat, it.lng], { icon: pin(String(i + 1), it.cat === 'inop' ? 'alt' : '') }).addTo(layer)
+      L.marker([it.lat, it.lng], { icon: pin(String(i + 1), it.cat === 'inop' ? 'alt' : (it.manual ? 'man' : '')) }).addTo(layer)
         .bindPopup('<b>' + (i + 1) + '. ' + esc(it.kind) + '</b><br>' + esc(it.name || it.addr || '') + '<br>' + RH.fmtDist(it.d) + '<br><a href="' + esc(RH.routeUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">Rota</a>');
     });
+    if (keepView) return;
     var b = L.latLng(center.lat, center.lng).toBounds(radius * 2);
     items.forEach(function (it) { b.extend([it.lat, it.lng]); });
     map.invalidateSize();
@@ -152,7 +154,7 @@
   }
   async function runAt(center) {
     if (state.busy) return;
-    state.busy = true; state.center = center;
+    state.busy = true; state.center = center; setPickingWater(false);
     var radius = +$('radius').value || 300;
     if (map) {
       map.setView([center.lat, center.lng], 17);
@@ -182,7 +184,8 @@
     var img = it.photo ? safeUrl(it.photo) : RH.esriThumb(it.lat, it.lng, it.thumbZoom || 0.6);
     var links = '<a href="' + esc(RH.routeUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">🧭 Rota</a>' +
       '<a href="' + esc(RH.svUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">👁 Street View</a>' +
-      '<button type="button" data-goto="' + n + '">🗺 No mapa</button>';
+      '<button type="button" data-goto="' + n + '">🗺 No mapa</button>' +
+      (it.manual ? '<button type="button" data-del="' + n + '">✖ Remover</button>' : '');
     return '<article class="item"><div class="n' + (alt ? ' alt' : '') + '">' + n + '</div><div>' +
       '<div class="head"><span class="kind">' + esc(it.icon || '') + ' ' + esc(it.kind) + '</span><span class="dist">' + esc(RH.fmtDist(it.d)) + '</span></div>' +
       (it.name ? '<div>' + esc(it.name) + '</div>' : '') +
@@ -193,13 +196,31 @@
       '<div class="pic"><img loading="lazy" alt="Imagem do local" src="' + esc(img) + '"><i></i></div>' +
       '<div class="links">' + links + '</div></div></article>';
   }
-  function render(res) {
+  async function addManual(lat, lng) {
+    var res = state.result; if (!res) return;
+    state.manualN = (state.manualN || 0) + 1;
+    var it = { cat: 'manual', icon: '📌', kind: 'Ponto marcado por você', name: '', addr: 'buscando endereço…', extra: '', lat: lat, lng: lng, src: 'Marcado no satélite', confirmado: false, manual: true };
+    it.d = RH.hav(res.center.lat, res.center.lng, lat, lng);
+    res.items.push(it); res.items.sort(function (a, b) { return a.d - b.d; });
+    render(res, true);
+    toast('Ponto marcado a ' + RH.fmtDist(it.d) + '. Toque em outro lugar para marcar mais.');
+    it.addr = (await RH.reverseLabel(lat, lng)) || (lat.toFixed(5) + ', ' + lng.toFixed(5));
+    render(res, true);
+  }
+  function setPickingWater(on) {
+    state.pickingWater = on;
+    var b = document.getElementById('btnWater');
+    if (b) b.textContent = on ? '✅ Terminar de marcar' : '📌 Marcar fonte no satélite';
+    if (on) { toast('Aproxime o satélite e toque onde está a piscina, caixa d\'água ou outra fonte.', 5000); $('map').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  }
+  function render(res, keepView) {
     var o = ordered(res), all = o.main.concat(o.inop);
     state.shown = all;
     var close = o.main.filter(function (it) { return it.d <= 300; }).length;
     var h = '<div class="summary"><b>🔥 ' + esc(res.center.label) + '</b>' +
       '<span class="muted">' + o.main.length + ' fonte(s) em ' + RH.fmtDist(res.radius) + (close ? ' · ' + close + ' a menos de 300 m' : '') + '</span>' +
-      '<div class="row"><button type="button" class="wa" id="btnWa">📤 Enviar no WhatsApp</button><button type="button" class="ghost" id="btnCopy" style="background:var(--line);color:var(--ink)">Copiar texto</button></div>';
+      '<div class="row"><button type="button" class="wa" id="btnWa">📤 Enviar no WhatsApp</button><button type="button" class="ghost" id="btnCopy" style="background:var(--line);color:var(--ink)">Copiar texto</button></div>' +
+      '<button type="button" id="btnWater" class="ghost" style="background:#0b6fb8;color:#fff">' + (state.pickingWater ? '✅ Terminar de marcar' : '📌 Marcar fonte no satélite') + '</button>';
     if (state.cands && state.cands.length > 1 && state.cands[0] === res.center) {
       h += '<details><summary class="small muted">Não é esse local? Ver outras opções</summary>' + state.cands.slice(1).map(function (c, i) {
         return '<button type="button" class="cand" data-cand="' + (i + 1) + '">' + esc(c.label) + '</button>';
@@ -228,14 +249,14 @@
     if (res.notes.length) h += '<p class="small muted">' + res.notes.map(esc).join('<br>') + '</p>';
     h += '<p class="small muted">Distâncias em linha reta. Itens de satélite e OpenStreetMap não são confirmados: confira na foto e no local.</p>';
     $('out').innerHTML = h;
-    try { drawMap(res.center, res.radius, all); } catch (e) { console.warn('[RH] mapa', e); }
+    try { drawMap(res.center, res.radius, all, keepView); } catch (e) { console.warn('[RH] mapa', e); }
   }
 
   function shareText(res) {
     var o = ordered(res);
     var L1 = ['🚒 *RECURSOS HÍDRICOS*', '🔥 ' + res.center.label, '📍 https://maps.google.com/?q=' + res.center.lat.toFixed(6) + ',' + res.center.lng.toFixed(6), 'Raio ' + RH.fmtDist(res.radius), ''];
     o.main.slice(0, 12).forEach(function (it, i) {
-      L1.push((i + 1) + '. ' + (it.icon || '') + ' *' + it.kind + '*' + (it.name ? ': ' + it.name : '') + ' – *' + RH.fmtDist(it.d) + '*' + (it.extra ? ' (' + it.extra + ')' : '') + (it.approx ? ' ⚠️ posição aproximada' : ''));
+      L1.push((i + 1) + '. ' + (it.icon || '') + ' *' + it.kind + '*' + (it.name ? ': ' + it.name : (it.manual && it.addr ? ': ' + it.addr : '')) + ' – *' + RH.fmtDist(it.d) + '*' + (it.extra ? ' (' + it.extra + ')' : '') + (it.approx ? ' ⚠️ posição aproximada' : ''));
       L1.push(RH.routeUrl(it.lat, it.lng));
     });
     if (!o.main.length) L1.push('Nenhuma fonte encontrada no raio.');
@@ -278,6 +299,12 @@
       var t = e.target.closest('button'); if (!t) return;
       if (t.id === 'btnWa') return share();
       if (t.id === 'btnCopy') return copy(shareText(state.result), 'Texto copiado.');
+      if (t.id === 'btnWater') return setPickingWater(!state.pickingWater);
+      if (t.dataset.del) {
+        var del = state.shown[+t.dataset.del - 1], arr = state.result.items;
+        if (del && arr.indexOf(del) >= 0) arr.splice(arr.indexOf(del), 1);
+        return render(state.result, true);
+      }
       if (t.dataset.cand) return runAt(state.cands[+t.dataset.cand]);
       if (t.dataset.goto) {
         var it = state.shown[+t.dataset.goto - 1]; if (!it || !map) return;
@@ -316,7 +343,7 @@
     var p = new URLSearchParams(location.search).get('q');
     if (p) { $('q').value = p; onSearch(p); }
     if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () { });
-    window.__RH_UI__ = { state: state, shareText: shareText, runAt: runAt, saveSisgeo: saveSisgeo, version: VERSION };
+    window.__RH_UI__ = { state: state, shareText: shareText, runAt: runAt, saveSisgeo: saveSisgeo, version: VERSION, map: function () { return map; } };
   }
   start();
 })();
