@@ -67,3 +67,4 @@ h2{font-size:15px;margin:22px 0 4px;color:var(--muted)}
 .pic .mosaic{position:absolute;width:1280px;height:768px}
 .pic .mosaic img{position:absolute;width:256px;height:256px;max-width:none;object-fit:fill}
 .pic i{z-index:2}
+.pic iframe.sv{position:absolute;inset:0;width:100%;height:100%;border:0}

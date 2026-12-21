@@ -286,7 +286,7 @@
   function itemHtml(it, n, alt) {
     var img = thumb(it);
     var links = '<a href="' + esc(RH.routeUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">🧭 Rota</a>' +
-      '<a href="' + esc(RH.svUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">👁 Street View</a>' +
+      '<button type="button" data-sv="' + n + '">👁 Ver a rua</button>' +
       '<button type="button" data-goto="' + n + '">🗺 No mapa</button>' +
       (it.manual ? '<button type="button" data-del="' + n + '">✖ Remover</button>' : '') +
       (it.src === 'Satélite' ? '<button type="button" data-ok="' + n + '">✔ É água</button>' : '');
@@ -428,6 +428,21 @@
         var ok = state.shown[+t.dataset.ok - 1]; if (!ok) return;
         var arr = state.result.items; if (arr.indexOf(ok) >= 0) arr.splice(arr.indexOf(ok), 1);
         return addManual(ok.lat, ok.lng, ok);
+      }
+      if (t.dataset.sv) {
+        var svIt = state.shown[+t.dataset.sv - 1], box = t.closest('article').querySelector('.pic');
+        if (!svIt || !box) return;
+        if (box.dataset.mode === 'sv') {
+          box.dataset.mode = ''; box.innerHTML = box.dataset.sat; t.textContent = '👁 Ver a rua';
+        } else {
+          box.dataset.sat = box.innerHTML; box.dataset.mode = 'sv'; t.textContent = '🛰 Ver satélite';
+          var f = document.createElement('iframe');
+          f.className = 'sv'; f.loading = 'lazy'; f.allowFullscreen = true; f.title = 'Street View';
+          f.referrerPolicy = 'no-referrer-when-downgrade';
+          f.src = 'https://www.google.com/maps?layer=c&cbll=' + svIt.lat.toFixed(6) + ',' + svIt.lng.toFixed(6) + '&cbp=11,0,0,0,0&output=svembed';
+          box.innerHTML = ''; box.appendChild(f);
+        }
+        return;
       }
       if (t.id === 'btnClearPins') { state.manual = []; return render(state.result, true); }
       if (t.dataset.cand) return runAt(state.cands[+t.dataset.cand]);
