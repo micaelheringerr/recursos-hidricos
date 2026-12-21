@@ -130,7 +130,10 @@
       L.marker([it.lat, it.lng], { icon: pin(String(i + 1), it.cat === 'inop' ? 'alt' : '') }).addTo(layer)
         .bindPopup('<b>' + (i + 1) + '. ' + esc(it.kind) + '</b><br>' + esc(it.name || it.addr || '') + '<br>' + RH.fmtDist(it.d) + '<br><a href="' + esc(RH.routeUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">Rota</a>');
     });
-    map.fitBounds(L.latLng(center.lat, center.lng).toBounds(radius * 2.2));
+    var b = L.latLng(center.lat, center.lng).toBounds(radius * 2);
+    items.forEach(function (it) { b.extend([it.lat, it.lng]); });
+    map.invalidateSize();
+    map.fitBounds(b, { padding: [24, 24], maxZoom: 18 });
   }
 
   // ---------- busca ----------
@@ -151,7 +154,11 @@
     if (state.busy) return;
     state.busy = true; state.center = center;
     var radius = +$('radius').value || 300;
-    if (map) { map.setView([center.lat, center.lng], 17); }
+    if (map) {
+      map.setView([center.lat, center.lng], 17);
+      layer.clearLayers();
+      L.marker([center.lat, center.lng], { icon: pin('🔥', 'fire'), zIndexOffset: 1000 }).addTo(layer).bindPopup('Local do socorro');
+    }
     try {
       if (!center.label) { progress('Identificando o local…'); center.label = (await RH.reverseLabel(center.lat, center.lng)) || (center.lat.toFixed(5) + ', ' + center.lng.toFixed(5)); }
       var res = await RH.search({ center: center, radius: radius, sisgeo: state.sisgeo, googleKey: googleKey(), progress: progress });

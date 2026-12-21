@@ -151,7 +151,7 @@
       for (var i = 0; i < variants.length; i++) {
         if (i) await sleep(1100);
         try {
-          var nr = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=br&accept-language=pt-BR&viewbox=-44.9,-22.0,-41.0,-23.4&bounded=1&q=' + encodeURIComponent(variants[i]), {}, 8000);
+          var nr = await tfetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=br&accept-language=pt-BR&viewbox=-44.9,-22.0,-41.0,-23.4&bounded=1&q=' + encodeURIComponent(variants[i]), {}, 8000);
           (await nr.json()).forEach(function (r) { all.push({ lat: +r.lat, lng: +r.lon, label: r.display_name.split(', ').slice(0, 5).join(', '), src: 'OSM' }); });
         } catch (e) { console.warn('[RH] Nominatim', e); }
         if (all.length >= 3) break;
@@ -168,7 +168,7 @@
   }
   async function reverseLabel(lat, lng) {
     try {
-      var r = await fetch('https://photon.komoot.io/reverse?limit=1&lat=' + lat + '&lon=' + lng);
+      var r = await tfetch('https://photon.komoot.io/reverse?limit=1&lat=' + lat + '&lon=' + lng, {}, 6000);
       var f = ((await r.json()).features || [])[0];
       if (f) { var p = f.properties || {}; return [p.street ? p.street + (p.housenumber ? ', ' + p.housenumber : '') : p.name, p.district || p.locality].filter(Boolean).join(' — '); }
     } catch (e) { }
@@ -190,7 +190,7 @@
       } catch (e) { console.warn('[RH] Google endereço', e); }
     }
     try {
-      var pr = await fetch('https://photon.komoot.io/api/?limit=3&lat=' + center.lat + '&lon=' + center.lng + '&q=' + encodeURIComponent(addr));
+      var pr = await tfetch('https://photon.komoot.io/api/?limit=3&lat=' + center.lat + '&lon=' + center.lng + '&q=' + encodeURIComponent(addr), {}, 6000);
       var fs = (await pr.json()).features || [];
       for (var i = 0; i < fs.length; i++) {
         var c = fs[i].geometry.coordinates;
@@ -284,7 +284,7 @@
       'nwr' + A + '[amenity~"^(school|hospital|college|university)$"];' +
       ');out center tags;' +
       'way' + A2 + '[highway][name];out tags;';
-    var servers = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+    var servers = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
     // consulta os servidores ao mesmo tempo e usa o primeiro que responder JSON válido
     function ask(url) {
       return tfetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q) }, 22000).then(function (r) {
@@ -298,7 +298,10 @@
       });
     }
     try { return await Promise.any(servers.map(ask)); }
-    catch (e) { throw new Error('servidores fora do ar'); }
+    catch (e) {
+      await sleep(2500); // servidor principal costuma liberar vaga em segundos
+      try { return await ask(servers[0]); } catch (e2) { throw new Error('servidores ocupados'); }
+    }
   }
   function classifyOSM(t) {
     if (t.leisure === 'swimming_pool' || t.sport === 'swimming') return { cat: 'piscina', icon: '🏊', kind: 'Piscina (mapa)' };
@@ -321,7 +324,7 @@
     await Promise.all(pts.map(async function (p) {
       var la = center.lat + p[1] / 111320, lo = center.lng + p[0] / (111320 * Math.cos(center.lat * Math.PI / 180));
       try {
-        var r = await fetch('https://photon.komoot.io/reverse?limit=5&radius=0.3&lat=' + la + '&lon=' + lo);
+        var r = await tfetch('https://photon.komoot.io/reverse?limit=5&radius=0.3&lat=' + la + '&lon=' + lo, {}, 6000);
         ((await r.json()).features || []).forEach(function (f) {
           var nm = f.properties && (f.properties.street || (f.properties.osm_key === 'highway' ? f.properties.name : ''));
           if (nm) out[streetCore(nm)] = nm;
@@ -373,14 +376,14 @@
     items = items.concat(sis.ok);
     if (!opts.sisgeo) notes.push('Sem dados do SISGEO no aparelho. Use "Sincronizar SISGEO" para incluir hidrantes, RTIs e postos.');
 
-    progress('Procurando piscinas na imagem de satélite…');
+    progress('Procurando piscinas no satélite e no OpenStreetMap…');
+    var osmP = overpass(center, radius); osmP.catch(function () { });
     try { items = items.concat(await satellitePools(center, Math.min(radius, 700))); }
     catch (e) { notes.push('Piscinas no satélite: ' + e.message + '.'); }
 
-    progress('Buscando no OpenStreetMap…');
     var streets = {};
     try {
-      (await overpass(center, radius)).forEach(function (e) {
+      (await osmP).forEach(function (e) {
         var t = e.tags || {};
         if (t.highway) { streets[streetCore(t.name)] = t.name; return; }
         var la = e.lat != null ? e.lat : (e.center && e.center.lat), lo = e.lon != null ? e.lon : (e.center && e.center.lon);
