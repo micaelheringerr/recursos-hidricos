@@ -171,6 +171,26 @@
       }
     });
     pinCtl = new PinCtl().addTo(map);
+    var Legend = L.Control.extend({
+      options: { position: 'topright' },
+      onAdd: function () {
+        var d = L.DomUtil.create('div', 'legend');
+        d.innerHTML = '<div><span class="dot" style="background:#ff6d00"></span>Local do socorro</div>' +
+          '<div><span class="dot" style="background:#b71c1c"></span>Água (SISGEO / mapa)</div>' +
+          '<div><span class="dot" style="background:#0b6fb8"></span>Marcado por você</div>' +
+          '<label><input type="checkbox" data-k="showAuto"> <span class="dot" style="background:#4fc3f7"></span>Possíveis piscinas</label>' +
+          '<label><input type="checkbox" data-k="showRti"> <span class="dot" style="background:#6b7280"></span>Prédios (talvez RTI)</label>' +
+          '<label><input type="checkbox" data-k="showInop"> <span class="dot" style="background:#6b7280"></span>Hidrantes inoperantes</label>';
+        L.DomEvent.disableClickPropagation(d);
+        d.addEventListener('change', function (e) {
+          var k = e.target.dataset.k; if (!k) return;
+          state[k] = e.target.checked;
+          if (state.result) render(state.result, true);
+        });
+        return d;
+      }
+    });
+    new Legend().addTo(map);
     map.on('click', function (e) {
       if (state.pickingWater) { addManual(e.latlng.lat, e.latlng.lng); return; }
       if (!state.picking) return;
@@ -187,12 +207,14 @@
       centerMarker = L.marker([center.lat, center.lng], { icon: pin('🔥', 'fire'), zIndexOffset: 1000 }).addTo(layer).bindPopup('Local do socorro');
     }
     items.forEach(function (it, i) {
-      L.marker([it.lat, it.lng], { icon: pin(String(i + 1), it.cat === 'inop' || (it.cat === 'rti' && it.src !== 'SISGEO') ? 'alt' : (it.manual ? 'man' : (it.src === 'Satélite' ? 'auto' : ''))) }).addTo(layer)
+      var isRti = it.cat === 'rti' && it.src !== 'SISGEO', isAuto = it.src === 'Satélite';
+      if ((isRti && !state.showRti) || (isAuto && !state.showAuto) || (it.cat === 'inop' && !state.showInop)) return;
+      L.marker([it.lat, it.lng], { icon: pin(String(i + 1), it.cat === 'inop' || isRti ? 'alt' : (it.manual ? 'man' : (isAuto ? 'auto' : ''))) }).addTo(layer)
         .bindPopup('<b>' + (i + 1) + '. ' + esc(it.kind) + '</b><br>' + esc(it.name || it.addr || '') + '<br>' + (it.d == null ? '' : RH.fmtDist(it.d)) + '<br><a href="' + esc(RH.routeUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">Rota</a>');
     });
     if (keepView || !center) return;
     var b = L.latLng(center.lat, center.lng).toBounds(radius * 2);
-    items.forEach(function (it) { if (it.src !== 'Satélite') b.extend([it.lat, it.lng]); });
+    items.forEach(function (it) { if (it.src !== 'Satélite' && !(it.cat === 'rti' && it.src !== 'SISGEO') && it.cat !== 'inop') b.extend([it.lat, it.lng]); });
     map.invalidateSize();
     map.fitBounds(b, { padding: [24, 24], maxZoom: 18 });
   }

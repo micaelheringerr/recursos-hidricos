@@ -60,3 +60,7 @@ h2{font-size:15px;margin:22px 0 4px;color:var(--muted)}
 .pinhint{background:rgba(0,0,0,.78);color:#fff;font-size:15px;padding:8px 12px;border-radius:10px;max-width:72vw}
 #map.picking,#map.picking .leaflet-interactive{cursor:crosshair}
 .pin.auto{background:rgba(79,195,247,.85);color:#003049;width:22px;height:22px;font-size:11px}
+.legend{background:rgba(20,20,22,.82);color:#fff;font-size:12px;line-height:1.5;padding:6px 8px;border-radius:8px;max-width:170px}
+.legend div,.legend label{display:flex;align-items:center;gap:5px;cursor:pointer}
+.legend input{margin:0;width:14px;height:14px}
+.legend .dot{display:inline-block;width:11px;height:11px;border-radius:50%;border:1px solid #fff;flex:0 0 11px}
