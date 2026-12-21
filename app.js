@@ -143,8 +143,8 @@
   function tileMosaic(lat, lng) {
     var z = 19, n = Math.pow(2, z), base = baseTileUrl();
     var fx = (lng + 180) / 360 * n, r = lat * Math.PI / 180, fy = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n;
-    var x0 = Math.floor(fx) - 1, y0 = Math.floor(fy) - 1, h = '';
-    for (var dy = 0; dy < 3; dy++) for (var dx = 0; dx < 3; dx++) {
+    var x0 = Math.floor(fx) - 2, y0 = Math.floor(fy) - 1, h = '';
+    for (var dy = 0; dy < 3; dy++) for (var dx = 0; dx < 5; dx++) {
       var url = base.replace('{z}', z).replace('{x}', x0 + dx).replace('{y}', y0 + dy);
       h += '<img loading="lazy" alt="" src="' + esc(url) + '" style="left:' + (dx * 256) + 'px;top:' + (dy * 256) + 'px">';
     }
