@@ -1,0 +1,17 @@
+{
+  "name": "Recursos Hídricos para Socorro",
+  "short_name": "Recursos Hídricos",
+  "description": "Piscinas, hidrantes, RTIs e outras fontes de água perto do local do socorro.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#b71c1c",
+  "theme_color": "#b71c1c",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

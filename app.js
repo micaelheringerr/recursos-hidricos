@@ -1,0 +1,315 @@
+/*
+ * Recursos Hídricos para Socorro: interface do app (PWA).
+ * Depende de vendor/leaflet.js, core.js (window.RH) e sync.js (rhSisgeoSync).
+ */
+(function () {
+  'use strict';
+  var VERSION = 'beta 0.7';
+  var SISGEO_ORIGIN = 'https://sisgeo.cbmerj.rj.gov.br';
+  var $ = function (id) { return document.getElementById(id); };
+  var state = { sisgeo: null, center: null, result: null, picking: false, busy: false };
+
+  // ---------- armazenamento local (IndexedDB, com localStorage de reserva) ----------
+  var dbp = null;
+  function db() {
+    if (dbp) return dbp;
+    dbp = new Promise(function (res, rej) {
+      if (!window.indexedDB) return rej(new Error('sem IndexedDB'));
+      var r = indexedDB.open('recursos-hidricos', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('kv'); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { rej(r.error); };
+    });
+    return dbp;
+  }
+  async function kvGet(k) {
+    try {
+      var d = await db();
+      return await new Promise(function (res, rej) { var q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = function () { res(q.result); }; q.onerror = function () { rej(q.error); }; });
+    } catch (e) { try { return JSON.parse(localStorage.getItem('rh:' + k)); } catch (e2) { return null; } }
+  }
+  async function kvSet(k, v) {
+    try {
+      var d = await db();
+      await new Promise(function (res, rej) { var t = d.transaction('kv', 'readwrite'); if (v == null) t.objectStore('kv').delete(k); else t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = function () { rej(t.error); }; });
+    } catch (e) { if (v == null) localStorage.removeItem('rh:' + k); else localStorage.setItem('rh:' + k, JSON.stringify(v)); }
+  }
+
+  // ---------- utilidades de interface ----------
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function safeUrl(u) { return /^https:\/\//i.test(String(u || '')) ? u : '#'; }
+  var toastTimer;
+  function toast(t, ms) {
+    var el = $('toast'); el.textContent = t; el.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.hidden = true; }, ms || 3500);
+  }
+  function googleKey() { try { return localStorage.getItem('rh:gkey') || ''; } catch (e) { return ''; } }
+  function fmtDate(iso) { try { return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { return iso; } }
+  function daysAgo(iso) { return Math.floor((Date.now() - new Date(iso).getTime()) / 86400000); }
+
+  // ---------- dados do SISGEO ----------
+  function validData(d) {
+    return d && typeof d === 'object' && Array.isArray(d.H) && Array.isArray(d.R) && Array.isArray(d.A) &&
+      (d.H.length + d.R.length + d.A.length) > 0 && d.H.every(Array.isArray) && d.R.every(Array.isArray) && d.A.every(Array.isArray);
+  }
+  async function saveSisgeo(d, how) {
+    if (!validData(d)) throw new Error('arquivo não parece ser do SISGEO');
+    d.at = d.at || new Date().toISOString();
+    await kvSet('sisgeo', d);
+    state.sisgeo = d;
+    renderStatus();
+    toast('✓ SISGEO ' + how + ': ' + d.H.length + ' hidrantes, ' + d.R.length + ' recursos hídricos, ' + d.A.length + ' postos.', 6000);
+  }
+  function renderStatus() {
+    var d = state.sisgeo, el = $('dataStatus'), info = $('syncInfo');
+    if (!d) {
+      el.innerHTML = '⚠️ Sem dados do SISGEO neste aparelho. <a href="#" id="lnkSync" style="color:#ffd54a">Sincronizar</a>';
+      info.textContent = 'Ainda não sincronizado. Sem isso o app usa só satélite e OpenStreetMap.';
+      var l = $('lnkSync'); if (l) l.addEventListener('click', function (e) { e.preventDefault(); openSheet(); });
+      return;
+    }
+    var n = daysAgo(d.at), old = n >= 10;
+    el.textContent = (old ? '⚠️ ' : '✓ ') + 'SISGEO de ' + fmtDate(d.at).slice(0, 10) + (n > 0 ? ' (' + n + (n === 1 ? ' dia' : ' dias') + ')' : ' (hoje)') + (old ? ' · sincronize de novo' : '');
+    info.textContent = 'Última sincronização: ' + fmtDate(d.at) + ' · ' + d.H.length + ' hidrantes, ' + d.R.length + ' recursos hídricos, ' + d.A.length + ' postos.';
+  }
+
+  // recebe os dados do favorito "Sincronizar SISGEO" (aba do SISGEO -> esta aba)
+  window.addEventListener('message', function (ev) {
+    if (ev.origin !== SISGEO_ORIGIN || !ev.data || ev.data.type !== 'rh-data') return;
+    var src = ev.source;
+    saveSisgeo(ev.data.data, 'sincronizado').then(function () {
+      try { src.postMessage({ type: 'rh-ok' }, SISGEO_ORIGIN); } catch (e) { }
+      if (location.hash === '#sync') history.replaceState(null, '', location.pathname + location.search);
+    }).catch(function (e) { toast('Erro ao salvar dados do SISGEO: ' + e.message, 6000); });
+  });
+  function announceReady() {
+    if (location.hash !== '#sync') return;
+    if (window.opener) {
+      toast('Recebendo dados do SISGEO…', 15000);
+      var n = 0, iv = setInterval(function () {
+        n++;
+        try { window.opener.postMessage({ type: 'rh-ready' }, SISGEO_ORIGIN); } catch (e) { }
+        if (n > 15 || (state.sisgeo && daysAgo(state.sisgeo.at) === 0 && Date.now() - new Date(state.sisgeo.at) < 60000)) clearInterval(iv);
+      }, 700);
+    } else {
+      openSheet();
+      toast('Não recebi os dados direto. Se baixou o arquivo sisgeo-dados.json, use "Importar arquivo".', 8000);
+    }
+  }
+
+  // ---------- favorito de sincronização ----------
+  function appUrl() { return location.protocol === 'https:' ? location.origin + location.pathname.replace(/index\.html$/, '') : ''; }
+  function bookmarkletCode() {
+    var src = '(' + rhSisgeoSync.toString() + ')(' + JSON.stringify(appUrl()) + ')';
+    src = src.replace(/\n\s*/g, ' ');
+    return 'javascript:' + encodeURIComponent(src);
+  }
+
+  // ---------- mapa ----------
+  var map, layer, centerMarker;
+  function initMap() {
+    if (!window.L) { $('map').textContent = 'Mapa indisponível.'; return; }
+    map = L.map('map', { zoomControl: true, attributionControl: true }).setView([-22.91, -43.35], 11);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Esri World Imagery' }).addTo(map);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, opacity: 0.8 }).addTo(map);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19 }).addTo(map);
+    layer = L.layerGroup().addTo(map);
+    map.on('click', function (e) {
+      if (!state.picking) return;
+      state.picking = false; $('btnPick').textContent = '👆 Marcar no mapa';
+      runAt({ lat: e.latlng.lat, lng: e.latlng.lng, label: '' });
+    });
+  }
+  function pin(html, cls) { return L.divIcon({ className: '', html: '<div class="pin ' + (cls || '') + '">' + html + '</div>', iconSize: [30, 30], iconAnchor: [15, 15] }); }
+  function drawMap(center, radius, items) {
+    if (!map) return;
+    layer.clearLayers();
+    L.circle([center.lat, center.lng], { radius: radius, color: '#ffd54a', weight: 2, fill: false, dashArray: '6 6' }).addTo(layer);
+    centerMarker = L.marker([center.lat, center.lng], { icon: pin('🔥', 'fire'), zIndexOffset: 1000 }).addTo(layer).bindPopup('Local do socorro');
+    items.forEach(function (it, i) {
+      L.marker([it.lat, it.lng], { icon: pin(String(i + 1), it.cat === 'inop' ? 'alt' : '') }).addTo(layer)
+        .bindPopup('<b>' + (i + 1) + '. ' + esc(it.kind) + '</b><br>' + esc(it.name || it.addr || '') + '<br>' + RH.fmtDist(it.d) + '<br><a href="' + esc(RH.routeUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">Rota</a>');
+    });
+    map.fitBounds(L.latLng(center.lat, center.lng).toBounds(radius * 2.2));
+  }
+
+  // ---------- busca ----------
+  function progress(t) { $('out').innerHTML = '<div class="progress" role="status">⏳ ' + esc(t) + '</div>'; }
+  async function onSearch(q) {
+    q = q.trim(); if (!q || state.busy) return;
+    progress('Localizando o endereço…');
+    var cands;
+    try { cands = await RH.geocode(q, googleKey(), state.center); } catch (e) { cands = []; }
+    if (!cands.length) {
+      $('out').innerHTML = '<div class="progress">Não achei esse endereço. Tente com bairro (ex.: "Estr. Rodrigues Caldas 1100, Taquara"), cole um link do Google Maps, use "Onde estou" ou toque em "Marcar no mapa".</div>';
+      return;
+    }
+    state.cands = cands;
+    runAt(cands[0]);
+  }
+  async function runAt(center) {
+    if (state.busy) return;
+    state.busy = true; state.center = center;
+    var radius = +$('radius').value || 300;
+    if (map) { map.setView([center.lat, center.lng], 17); }
+    try {
+      if (!center.label) { progress('Identificando o local…'); center.label = (await RH.reverseLabel(center.lat, center.lng)) || (center.lat.toFixed(5) + ', ' + center.lng.toFixed(5)); }
+      var res = await RH.search({ center: center, radius: radius, sisgeo: state.sisgeo, googleKey: googleKey(), progress: progress });
+      res.radius = radius; res.center = center;
+      state.result = res;
+      render(res);
+    } catch (e) {
+      console.error(e);
+      $('out').innerHTML = '<div class="progress">Erro na busca: ' + esc(e.message) + '. Confira a internet e tente de novo.</div>';
+    } finally { state.busy = false; }
+  }
+
+  // ---------- resultado ----------
+  function ordered(res) {
+    // piscinas e água primeiro em empate de distância; hidrante inoperante vai para o fim
+    var main = res.items.filter(function (it) { return it.cat !== 'inop'; });
+    var inop = res.items.filter(function (it) { return it.cat === 'inop'; });
+    return { main: main, inop: inop };
+  }
+  function itemHtml(it, n, alt) {
+    var img = it.photo ? safeUrl(it.photo) : RH.esriThumb(it.lat, it.lng, it.thumbZoom || 0.6);
+    var links = '<a href="' + esc(RH.routeUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">🧭 Rota</a>' +
+      '<a href="' + esc(RH.svUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">👁 Street View</a>' +
+      '<button type="button" data-goto="' + n + '">🗺 No mapa</button>';
+    return '<article class="item"><div class="n' + (alt ? ' alt' : '') + '">' + n + '</div><div>' +
+      '<div class="head"><span class="kind">' + esc(it.icon || '') + ' ' + esc(it.kind) + '</span><span class="dist">' + esc(RH.fmtDist(it.d)) + '</span></div>' +
+      (it.name ? '<div>' + esc(it.name) + '</div>' : '') +
+      (it.addr ? '<div class="sub">' + esc(it.addr) + '</div>' : '') +
+      (it.extra ? '<div class="sub">' + esc(it.extra) + '</div>' : '') +
+      (it.approx ? '<div class="warn">⚠️ ' + esc(it.approx) + '</div>' : '') +
+      '<div class="sub">Fonte: ' + esc(it.src) + (it.confirmado ? '' : ' · conferir no local') + '</div>' +
+      '<div class="pic"><img loading="lazy" alt="Imagem do local" src="' + esc(img) + '"><i></i></div>' +
+      '<div class="links">' + links + '</div></div></article>';
+  }
+  function render(res) {
+    var o = ordered(res), all = o.main.concat(o.inop);
+    state.shown = all;
+    var close = o.main.filter(function (it) { return it.d <= 300; }).length;
+    var h = '<div class="summary"><b>🔥 ' + esc(res.center.label) + '</b>' +
+      '<span class="muted">' + o.main.length + ' fonte(s) em ' + RH.fmtDist(res.radius) + (close ? ' · ' + close + ' a menos de 300 m' : '') + '</span>' +
+      '<div class="row"><button type="button" class="wa" id="btnWa">📤 Enviar no WhatsApp</button><button type="button" class="ghost" id="btnCopy" style="background:var(--line);color:var(--ink)">Copiar texto</button></div>';
+    if (state.cands && state.cands.length > 1 && state.cands[0] === res.center) {
+      h += '<details><summary class="small muted">Não é esse local? Ver outras opções</summary>' + state.cands.slice(1).map(function (c, i) {
+        return '<button type="button" class="cand" data-cand="' + (i + 1) + '">' + esc(c.label) + '</button>';
+      }).join('') + '</details>';
+    }
+    h += '</div>';
+    if (!o.main.length) h += '<div class="progress">Nenhuma fonte encontrada nesse raio. Aumente o raio ou confira o satélite no mapa acima.</div>';
+    h += o.main.map(function (it, i) { return itemHtml(it, i + 1); }).join('');
+    if (res.unresolved.length) {
+      h += '<h2>Cadastros do SISGEO nas ruas em volta, sem posição no mapa</h2>' + res.unresolved.slice(0, 12).map(function (it) {
+        return '<article class="item"><div class="n alt">?</div><div><div class="kind">' + esc(it.icon) + ' ' + esc(it.kind) + '</div><div class="sub">' + esc(it.addr) + '</div>' +
+          (it.extra ? '<div class="sub">' + esc(it.extra) + '</div>' : '') +
+          '<div class="links"><a href="' + esc(RH.routeUrlAddr(String(it.logradouro || '') + ', Rio de Janeiro - RJ')) + '" target="_blank" rel="noopener">🧭 Rota pelo endereço</a></div></div></article>';
+      }).join('');
+    }
+    if (o.inop.length) {
+      h += '<details><summary><h2 style="display:inline">Hidrantes inoperantes (' + o.inop.length + ')</h2></summary>' +
+        o.inop.map(function (it, i) { return itemHtml(it, o.main.length + i + 1, true); }).join('') + '</details>';
+    }
+    if (res.beyond.length) {
+      h += '<h2>SISGEO fora do raio (mais próximos)</h2>' + res.beyond.map(function (it) {
+        return '<article class="item"><div class="n alt">+</div><div><div class="head"><span class="kind">' + esc(it.icon) + ' ' + esc(it.kind) + '</span><span class="dist">' + esc(RH.fmtDist(it.d)) + '</span></div>' +
+          '<div class="sub">' + esc(it.name || it.addr) + '</div><div class="links"><a href="' + esc(RH.routeUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">🧭 Rota</a></div></div></article>';
+      }).join('');
+    }
+    if (res.notes.length) h += '<p class="small muted">' + res.notes.map(esc).join('<br>') + '</p>';
+    h += '<p class="small muted">Distâncias em linha reta. Itens de satélite e OpenStreetMap não são confirmados: confira na foto e no local.</p>';
+    $('out').innerHTML = h;
+    try { drawMap(res.center, res.radius, all); } catch (e) { console.warn('[RH] mapa', e); }
+  }
+
+  function shareText(res) {
+    var o = ordered(res);
+    var L1 = ['🚒 *RECURSOS HÍDRICOS*', '🔥 ' + res.center.label, '📍 https://maps.google.com/?q=' + res.center.lat.toFixed(6) + ',' + res.center.lng.toFixed(6), 'Raio ' + RH.fmtDist(res.radius), ''];
+    o.main.slice(0, 12).forEach(function (it, i) {
+      L1.push((i + 1) + '. ' + (it.icon || '') + ' *' + it.kind + '*' + (it.name ? ': ' + it.name : '') + ' – *' + RH.fmtDist(it.d) + '*' + (it.extra ? ' (' + it.extra + ')' : '') + (it.approx ? ' ⚠️ posição aproximada' : ''));
+      L1.push(RH.routeUrl(it.lat, it.lng));
+    });
+    if (!o.main.length) L1.push('Nenhuma fonte encontrada no raio.');
+    if (res.unresolved.length) L1.push('', '⚠️ SISGEO sem posição: ' + res.unresolved.slice(0, 5).map(function (it) { return it.kind + ' (' + it.addr + ')'; }).join('; '));
+    if (o.inop.length) L1.push('', '❌ Inoperantes: ' + o.inop.slice(0, 5).map(function (it) { return it.kind.replace(' · INOPERANTE', '') + ' – ' + RH.fmtDist(it.d); }).join('; '));
+    L1.push('', '_Satélite/OSM: conferir no local._');
+    return L1.join('\n');
+  }
+  async function share() {
+    if (!state.result) return;
+    var t = shareText(state.result);
+    if (navigator.share) { try { await navigator.share({ text: t }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank', 'noopener');
+  }
+  async function copy(t, ok) {
+    try { await navigator.clipboard.writeText(t); toast(ok); }
+    catch (e) { var ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast(ok); } catch (e2) { toast('Não consegui copiar.'); } ta.remove(); }
+  }
+
+  // ---------- configurações ----------
+  function openSheet() { $('sheet').hidden = false; $('gkey').value = googleKey(); }
+  function closeSheet() { $('sheet').hidden = true; }
+
+  // ---------- eventos ----------
+  function wire() {
+    $('form').addEventListener('submit', function (e) { e.preventDefault(); $('q').blur(); onSearch($('q').value); });
+    $('radius').addEventListener('change', function () { if (state.center && !state.busy) runAt(state.center); });
+    $('btnGps').addEventListener('click', function () {
+      if (!navigator.geolocation) return toast('GPS indisponível neste aparelho.');
+      progress('Pegando sua localização…');
+      navigator.geolocation.getCurrentPosition(function (p) { state.cands = null; runAt({ lat: p.coords.latitude, lng: p.coords.longitude, label: '' }); },
+        function (err) { $('out').innerHTML = ''; toast('Não consegui o GPS: ' + err.message, 5000); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+    });
+    $('btnPick').addEventListener('click', function () {
+      state.picking = !state.picking;
+      this.textContent = state.picking ? '✋ Toque no mapa…' : '👆 Marcar no mapa';
+      if (state.picking) { state.cands = null; toast('Toque no mapa no local do socorro.'); $('map').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    });
+    $('out').addEventListener('click', function (e) {
+      var t = e.target.closest('button'); if (!t) return;
+      if (t.id === 'btnWa') return share();
+      if (t.id === 'btnCopy') return copy(shareText(state.result), 'Texto copiado.');
+      if (t.dataset.cand) return runAt(state.cands[+t.dataset.cand]);
+      if (t.dataset.goto) {
+        var it = state.shown[+t.dataset.goto - 1]; if (!it || !map) return;
+        map.setView([it.lat, it.lng], 19); $('map').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+    $('btnCfg').addEventListener('click', openSheet);
+    $('btnClose').addEventListener('click', closeSheet);
+    $('sheet').addEventListener('click', function (e) { if (e.target === this) closeSheet(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
+    var bm = $('bm'); bm.href = bookmarkletCode();
+    bm.addEventListener('click', function (e) { e.preventDefault(); toast('Arraste este botão para a barra de favoritos (ou use "Copiar código").', 5000); });
+    $('btnCopyBm').addEventListener('click', function () { copy(bookmarkletCode(), 'Código copiado. Crie um favorito chamado "Sincronizar SISGEO" e cole no endereço.'); });
+    $('file').addEventListener('change', async function () {
+      var f = this.files[0]; if (!f) return;
+      try { await saveSisgeo(JSON.parse(await f.text()), 'importado'); closeSheet(); }
+      catch (e) { toast('Não consegui importar: ' + e.message, 6000); }
+      this.value = '';
+    });
+    $('btnClear').addEventListener('click', async function () {
+      await kvSet('sisgeo', null); state.sisgeo = null; renderStatus(); toast('Dados do SISGEO apagados deste aparelho.');
+    });
+    $('btnKey').addEventListener('click', function () {
+      var k = $('gkey').value.trim();
+      try { if (k) localStorage.setItem('rh:gkey', k); else localStorage.removeItem('rh:gkey'); } catch (e) { }
+      toast(k ? 'Chave do Google salva neste aparelho.' : 'Chave do Google removida.');
+    });
+  }
+
+  async function start() {
+    wire();
+    initMap();
+    state.sisgeo = await kvGet('sisgeo');
+    renderStatus();
+    announceReady();
+    var p = new URLSearchParams(location.search).get('q');
+    if (p) { $('q').value = p; onSearch(p); }
+    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () { });
+    window.__RH_UI__ = { state: state, shareText: shareText, runAt: runAt, saveSisgeo: saveSisgeo, version: VERSION };
+  }
+  start();
+})();

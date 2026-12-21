@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Recursos Hídricos</title>
+<meta name="description" content="Encontra piscinas, hidrantes, RTIs e outras fontes de água perto do local do socorro.">
+<meta name="theme-color" content="#b71c1c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icon.svg" alt="" width="28" height="28"><b>Recursos Hídricos</b></div>
+  <button id="btnCfg" class="icon" aria-label="Configurações e sincronização">⚙</button>
+</header>
+
+<section class="search">
+  <form id="form" autocomplete="off">
+    <input id="q" type="search" inputmode="search" placeholder="Endereço do socorro, local ou link do Maps" aria-label="Endereço do socorro">
+    <div class="row">
+      <select id="radius" aria-label="Raio de busca">
+        <option value="150">150 m</option>
+        <option value="300" selected>300 m</option>
+        <option value="500">500 m</option>
+        <option value="700">700 m</option>
+        <option value="1000">1 km</option>
+      </select>
+      <button type="submit" class="primary">Buscar</button>
+    </div>
+    <div class="row">
+      <button type="button" id="btnGps" class="ghost">📍 Onde estou</button>
+      <button type="button" id="btnPick" class="ghost">👆 Marcar no mapa</button>
+    </div>
+  </form>
+  <div id="dataStatus" class="status-line"></div>
+</section>
+
+<div id="map" aria-label="Mapa"></div>
+
+<main id="out"></main>
+
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-card">
+    <div class="sheet-head"><b>Configurações</b><button id="btnClose" class="icon" aria-label="Fechar">×</button></div>
+
+    <h3>Dados do SISGEO</h3>
+    <p id="syncInfo" class="muted"></p>
+    <ol class="steps">
+      <li><b>Uma vez só:</b> toque em "Copiar código" abaixo. No Safari, adicione qualquer página aos Favoritos, depois edite esse favorito: nome <b>Sincronizar SISGEO</b> e, no endereço, apague tudo e cole o código.</li>
+      <li>No Safari, abra o <a href="https://sisgeo.cbmerj.rj.gov.br/Sisgeo/Mapa" target="_blank" rel="noopener">mapa do SISGEO</a> e faça login.</li>
+      <li>Abra os Favoritos e toque em <b>Sincronizar SISGEO</b>. Ele baixa o arquivo <b>sisgeo-dados.json</b>.</li>
+      <li>Volte a este app e toque em <b>Importar arquivo</b> (pasta Downloads).</li>
+    </ol>
+    <p class="row"><a id="bm" class="bm" href="#">⟳ Sincronizar SISGEO</a> <button id="btnCopyBm" type="button" class="ghost">Copiar código</button></p>
+    <p class="muted small">Faça isso uma vez por semana. Os dados ficam só neste aparelho; nenhuma senha é guardada.</p>
+    <p class="row"><label class="ghost filebtn">Importar arquivo<input id="file" type="file" accept=".json,application/json" hidden></label> <button id="btnClear" type="button" class="ghost">Apagar dados</button></p>
+
+    <h3>Google (opcional)</h3>
+    <p class="muted small">Com uma chave da Places API (New) o app também traz piscinas, condomínios e fotos do Google e localiza hidrantes sem coordenada pelo número. A chave fica só neste aparelho.</p>
+    <p class="row"><input id="gkey" type="password" placeholder="Chave de API do Google" aria-label="Chave de API do Google"><button id="btnKey" type="button" class="ghost">Salvar</button></p>
+
+    <p class="muted small">Versão beta 0.7 · satélite Esri World Imagery · OpenStreetMap · SISGEO/CBMERJ</p>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="core.js"></script>
+<script src="sync.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
