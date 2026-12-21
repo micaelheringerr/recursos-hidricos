@@ -208,6 +208,17 @@
       }
     });
     new Legend().addTo(map);
+    var GCtl = L.Control.extend({
+      options: { position: 'topleft' },
+      onAdd: function () {
+        var d = L.DomUtil.create('div', 'gctl');
+        d.innerHTML = '<button type="button" id="btnGmap" title="Ver esta área no satélite do Google">🌍 Google</button>';
+        L.DomEvent.disableClickPropagation(d);
+        d.querySelector('button').addEventListener('click', function () { toggleGoogleView(true); });
+        return d;
+      }
+    });
+    new GCtl().addTo(map);
     map.on('click', function (e) {
       if (state.pickingWater) { addManual(e.latlng.lat, e.latlng.lng); return; }
       if (!state.picking) return;
@@ -311,9 +322,22 @@
     it.addr = (await RH.reverseLabel(lat, lng)) || (lat.toFixed(5) + ', ' + lng.toFixed(5));
     render(state.result, true);
   }
+  // visão do Google (satélite) por cima do mapa, sem chave: só para olhar. Os pontos ficam no mapa do app.
+  function toggleGoogleView(on) {
+    var box = document.getElementById('gview');
+    if (!on) { if (box) box.remove(); return; }
+    var c = map.getCenter(), z = Math.min(20, Math.max(14, Math.round(map.getZoom())));
+    box = document.createElement('div'); box.id = 'gview';
+    box.innerHTML = '<iframe title="Satélite do Google" referrerpolicy="no-referrer-when-downgrade" allowfullscreen src="https://www.google.com/maps?ll=' + c.lat.toFixed(6) + ',' + c.lng.toFixed(6) + '&z=' + z + '&t=k&output=embed"></iframe>' +
+      '<button type="button" id="btnGclose">✖ Voltar ao mapa do app (pontos e marcação)</button>';
+    $('map').appendChild(box);
+    L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box);
+    box.querySelector('#btnGclose').addEventListener('click', function () { toggleGoogleView(false); });
+  }
   var pinCtl;
   function setPickingWater(on) {
     state.pickingWater = on;
+    if (on) toggleGoogleView(false);
     if (on) { state.picking = false; $('btnPick').textContent = '👆 Marcar no mapa'; }
     var label = on ? '✅ Concluir marcação' : '📌 Marcar água no mapa';
     ['btnWater', 'btnWaterMap'].forEach(function (id) { var b = document.getElementById(id); if (b) { b.textContent = label; b.classList.toggle('on', on); } });

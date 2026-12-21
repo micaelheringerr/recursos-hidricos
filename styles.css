@@ -68,3 +68,7 @@ h2{font-size:15px;margin:22px 0 4px;color:var(--muted)}
 .pic .mosaic img{position:absolute;width:256px;height:256px;max-width:none;object-fit:fill}
 .pic i{z-index:2}
 .pic iframe.sv{position:absolute;inset:0;width:100%;height:100%;border:0}
+.gctl button{background:#fff;color:#111;font-weight:700;font-size:14px;min-height:36px;padding:6px 10px;border-radius:8px;box-shadow:0 1px 5px rgba(0,0,0,.4)}
+#gview{position:absolute;inset:0;z-index:1100;background:#000}
+#gview iframe{width:100%;height:100%;border:0}
+#gview button{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:#b71c1c;color:#fff;font-weight:800;border:2px solid #fff;border-radius:24px;min-height:46px;padding:10px 16px;box-shadow:0 3px 10px rgba(0,0,0,.5);white-space:nowrap}
