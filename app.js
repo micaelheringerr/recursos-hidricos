@@ -187,7 +187,7 @@
       centerMarker = L.marker([center.lat, center.lng], { icon: pin('🔥', 'fire'), zIndexOffset: 1000 }).addTo(layer).bindPopup('Local do socorro');
     }
     items.forEach(function (it, i) {
-      L.marker([it.lat, it.lng], { icon: pin(String(i + 1), it.cat === 'inop' ? 'alt' : (it.manual ? 'man' : (it.src === 'Satélite' ? 'auto' : ''))) }).addTo(layer)
+      L.marker([it.lat, it.lng], { icon: pin(String(i + 1), it.cat === 'inop' || (it.cat === 'rti' && it.src !== 'SISGEO') ? 'alt' : (it.manual ? 'man' : (it.src === 'Satélite' ? 'auto' : ''))) }).addTo(layer)
         .bindPopup('<b>' + (i + 1) + '. ' + esc(it.kind) + '</b><br>' + esc(it.name || it.addr || '') + '<br>' + (it.d == null ? '' : RH.fmtDist(it.d)) + '<br><a href="' + esc(RH.routeUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">Rota</a>');
     });
     if (keepView || !center) return;
@@ -238,10 +238,11 @@
     state.manual.forEach(function (it) { it.d = res.center ? RH.hav(res.center.lat, res.center.lng, it.lat, it.lng) : null; });
     var base = res.items.filter(function (it) { return !it.manual; });
     var auto = base.filter(function (it) { return it.src === 'Satélite'; });
-    var main = base.filter(function (it) { return it.cat !== 'inop' && it.src !== 'Satélite'; }).concat(state.manual)
+    var rti = base.filter(function (it) { return it.cat === 'rti' && it.src !== 'SISGEO'; });
+    var main = base.filter(function (it) { return it.cat !== 'inop' && it.src !== 'Satélite' && rti.indexOf(it) < 0; }).concat(state.manual)
       .sort(function (a, b) { return (a.d == null ? 1e9 : a.d) - (b.d == null ? 1e9 : b.d); });
     var inop = base.filter(function (it) { return it.cat === 'inop'; });
-    return { main: main, inop: inop, auto: auto };
+    return { main: main, inop: inop, auto: auto, rti: rti };
   }
   function itemHtml(it, n, alt) {
     var img = thumb(it);
@@ -281,7 +282,7 @@
     var hint = document.getElementById('pinHint'); if (hint) hint.hidden = !on;
   }
   function render(res, keepView) {
-    var o = ordered(res), all = o.main.concat(o.inop).concat(o.auto);
+    var o = ordered(res), all = o.main.concat(o.rti).concat(o.inop).concat(o.auto);
     state.shown = all;
     var close = o.main.filter(function (it) { return it.d <= 300; }).length;
     var h = '<div class="summary">' + (res.center ? '<b>🔥 ' + esc(res.center.label) + '</b>' +
@@ -305,14 +306,18 @@
           '<div class="links"><a href="' + esc(RH.routeUrlAddr(String(it.logradouro || '') + ', Rio de Janeiro - RJ')) + '" target="_blank" rel="noopener">🧭 Rota pelo endereço</a></div></div></article>';
       }).join('');
     }
+    if (o.rti.length) {
+      h += '<details><summary><h2 style="display:inline">Prédios, escolas e condomínios que podem ter RTI (' + o.rti.length + ') · confirmar</h2></summary>' +
+        o.rti.map(function (it, i) { return itemHtml(it, o.main.length + i + 1, true); }).join('') + '</details>';
+    }
     if (o.auto.length) {
       h += '<details><summary><h2 style="display:inline">Possíveis piscinas detectadas no satélite (' + o.auto.length + ') · conferir na foto</h2></summary>' +
         '<p class="small muted">Detecção automática por cor: pode confundir com telhado ou carro azul. Se for água mesmo, toque em ✔ É água para ir para a lista.</p>' +
-        o.auto.map(function (it, i) { return itemHtml(it, o.main.length + o.inop.length + i + 1, true); }).join('') + '</details>';
+        o.auto.map(function (it, i) { return itemHtml(it, o.main.length + o.rti.length + o.inop.length + i + 1, true); }).join('') + '</details>';
     }
     if (o.inop.length) {
       h += '<details><summary><h2 style="display:inline">Hidrantes inoperantes (' + o.inop.length + ')</h2></summary>' +
-        o.inop.map(function (it, i) { return itemHtml(it, o.main.length + i + 1, true); }).join('') + '</details>';
+        o.inop.map(function (it, i) { return itemHtml(it, o.main.length + o.rti.length + i + 1, true); }).join('') + '</details>';
     }
     if (res.beyond.length) {
       h += '<h2>SISGEO fora do raio (mais próximos)</h2>' + res.beyond.map(function (it) {
