@@ -269,7 +269,7 @@
   async function overpass(center, radius) {
     var A = '(around:' + radius + ',' + center.lat + ',' + center.lng + ')';
     var A2 = '(around:' + (radius + 300) + ',' + center.lat + ',' + center.lng + ')';
-    var q = '[out:json][timeout:25];(' +
+    var q = '[out:json][timeout:20];(' +
       'nwr' + A + '[leisure=swimming_pool];' +
       'nwr' + A + '[leisure~"water_park|sports_centre"][sport=swimming];' +
       'nwr' + A + '[natural=water];' +
@@ -278,22 +278,27 @@
       'nwr' + A + '[emergency~"fire_hydrant|water_tank|suction_point|fire_water_pond"];' +
       'nwr' + A + '[man_made~"water_tower|storage_tank|reservoir_covered|water_well|water_tank"];' +
       'nwr' + A + '[amenity=fuel];' +
-      'nwr' + A + '[building][~"^building:levels$"~"^([4-9]|[1-9][0-9])$"];' +
+      'way' + A + '[building]["building:levels"~"^([4-9]|[1-9][0-9])$"];' +
       'nwr' + A + '[building~"^(apartments|hospital|school|university|college|industrial|warehouse|hotel)$"];' +
       'nwr' + A + '[landuse=residential][name~"[Cc]ondom|[Rr]esidencial|[Ee]dif"];' +
       'nwr' + A + '[amenity~"^(school|hospital|college|university)$"];' +
       ');out center tags;' +
       'way' + A2 + '[highway][name];out tags;';
     var servers = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
-    var lastErr = null;
-    for (var i = 0; i < servers.length; i++) {
-      try {
-        var r = await fetch(servers[i], { method: 'POST', body: 'data=' + encodeURIComponent(q) });
+    // consulta os servidores ao mesmo tempo e usa o primeiro que responder JSON válido
+    function ask(url) {
+      return tfetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q) }, 22000).then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
-        return (await r.json()).elements || [];
-      } catch (e) { lastErr = e; console.warn('[RH] Overpass', servers[i], e); }
+        return r.text();
+      }).then(function (t) {
+        if (t.charAt(0) !== '{') throw new Error('resposta inválida');
+        var j = JSON.parse(t);
+        if (j.remark && /error|timed out/i.test(j.remark) && !(j.elements || []).length) throw new Error(j.remark);
+        return j.elements || [];
+      });
     }
-    throw new Error('servidores fora do ar (' + (lastErr && lastErr.message) + ')');
+    try { return await Promise.any(servers.map(ask)); }
+    catch (e) { throw new Error('servidores fora do ar'); }
   }
   function classifyOSM(t) {
     if (t.leisure === 'swimming_pool' || t.sport === 'swimming') return { cat: 'piscina', icon: '🏊', kind: 'Piscina (mapa)' };
