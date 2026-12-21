@@ -4,7 +4,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = 'beta 0.7';
+  var VERSION = 'beta 0.8';
   var SISGEO_ORIGIN = 'https://sisgeo.cbmerj.rj.gov.br';
   var $ = function (id) { return document.getElementById(id); };
   var state = { sisgeo: null, center: null, result: null, picking: false, busy: false };
@@ -106,13 +106,49 @@
   }
 
   // ---------- mapa ----------
-  var map, layer, centerMarker;
+  var map, layer, centerMarker, esriLayers = [], googleLayer = null;
+  // satélite do Google (Map Tiles API) quando há chave; senão Esri
+  async function useGoogleTiles() {
+    var key = googleKey();
+    if (googleLayer) { map.removeLayer(googleLayer); googleLayer = null; }
+    if (!key) { esriLayers.forEach(function (l) { if (!map.hasLayer(l)) l.addTo(map); }); state.gsat = false; return; }
+    try {
+      var r = await fetch('https://tile.googleapis.com/v1/createSession?key=' + encodeURIComponent(key), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mapType: 'satellite', language: 'pt-BR', region: 'BR', layerTypes: ['layerRoadmap'] })
+      });
+      var j = await r.json();
+      if (!j.session) throw new Error((j.error && j.error.message) || 'sem sessão');
+      googleLayer = L.tileLayer('https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=' + encodeURIComponent(j.session) + '&key=' + encodeURIComponent(key),
+        { maxZoom: 22, maxNativeZoom: 21, tileSize: j.tileWidth || 256, attribution: 'Imagens © Google' });
+      esriLayers.forEach(function (l) { map.removeLayer(l); });
+      googleLayer.addTo(map); googleLayer.bringToBack();
+      state.gsat = true;
+    } catch (e) {
+      state.gsat = false;
+      esriLayers.forEach(function (l) { if (!map.hasLayer(l)) l.addTo(map); });
+      toast('Satélite do Google indisponível (' + e.message + '). Usando Esri.', 7000);
+    }
+  }
+  function thumb(it) {
+    if (it.photo) return safeUrl(it.photo);
+    var key = googleKey();
+    if (key && state.gsat) {
+      var z = it.thumbZoom && it.thumbZoom < 0.6 ? 20 : 19;
+      return 'https://maps.googleapis.com/maps/api/staticmap?center=' + it.lat.toFixed(6) + ',' + it.lng.toFixed(6) + '&zoom=' + z + '&size=480x300&scale=2&maptype=satellite&key=' + encodeURIComponent(key);
+    }
+    return RH.esriThumb(it.lat, it.lng, it.thumbZoom || 0.6);
+  }
   function initMap() {
     if (!window.L) { $('map').textContent = 'Mapa indisponível.'; return; }
     map = L.map('map', { zoomControl: true, attributionControl: true }).setView([-22.91, -43.35], 11);
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Esri World Imagery' }).addTo(map);
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, opacity: 0.8 }).addTo(map);
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19 }).addTo(map);
+    esriLayers = [
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri World Imagery' }),
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, opacity: 0.8 }),
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19 })
+    ];
+    esriLayers.forEach(function (l) { l.addTo(map); });
+    useGoogleTiles();
     layer = L.layerGroup().addTo(map);
     map.on('click', function (e) {
       if (state.pickingWater) { addManual(e.latlng.lat, e.latlng.lng); return; }
@@ -181,7 +217,7 @@
     return { main: main, inop: inop };
   }
   function itemHtml(it, n, alt) {
-    var img = it.photo ? safeUrl(it.photo) : RH.esriThumb(it.lat, it.lng, it.thumbZoom || 0.6);
+    var img = thumb(it);
     var links = '<a href="' + esc(RH.routeUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">🧭 Rota</a>' +
       '<a href="' + esc(RH.svUrl(it.lat, it.lng)) + '" target="_blank" rel="noopener">👁 Street View</a>' +
       '<button type="button" data-goto="' + n + '">🗺 No mapa</button>' +
@@ -331,6 +367,7 @@
       var k = $('gkey').value.trim();
       try { if (k) localStorage.setItem('rh:gkey', k); else localStorage.removeItem('rh:gkey'); } catch (e) { }
       toast(k ? 'Chave do Google salva neste aparelho.' : 'Chave do Google removida.');
+      if (map) useGoogleTiles().then(function () { if (state.result) render(state.result, true); if (k && state.gsat) toast('✓ Satélite do Google ativado.'); });
     });
   }
 

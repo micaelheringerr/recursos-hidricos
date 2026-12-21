@@ -10,7 +10,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="styles.css?v=12">
+<link rel="stylesheet" href="styles.css?v=13">
 </head>
 <body>
 <header class="top">
@@ -60,18 +60,18 @@
     <p class="row"><label class="ghost filebtn">Importar arquivo<input id="file" type="file" accept=".json,application/json" hidden></label> <button id="btnClear" type="button" class="ghost">Apagar dados</button></p>
 
     <h3>Google (opcional)</h3>
-    <p class="muted small">Com uma chave da Places API (New) o app também traz piscinas, condomínios e fotos do Google e localiza hidrantes sem coordenada pelo número. A chave fica só neste aparelho.</p>
+    <p class="muted small">Com a chave do Google o mapa passa a usar o satélite do Google, a busca de lugares fica mais esperta e o app traz piscinas, condomínios e fotos do Google. A chave fica só neste aparelho. APIs a ativar: Map Tiles API, Maps Static API e Places API (New).</p>
     <p class="row"><input id="gkey" type="password" placeholder="Chave de API do Google" aria-label="Chave de API do Google"><button id="btnKey" type="button" class="ghost">Salvar</button></p>
 
-    <p class="muted small">Versão beta 0.7 · satélite Esri World Imagery · OpenStreetMap · SISGEO/CBMERJ</p>
+    <p class="muted small">Versão beta 0.8 · satélite Esri World Imagery · OpenStreetMap · SISGEO/CBMERJ</p>
   </div>
 </div>
 
 <div id="toast" class="toast" hidden></div>
 
 <script src="vendor/leaflet.js"></script>
-<script src="core.js?v=12"></script>
-<script src="sync.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="core.js?v=13"></script>
+<script src="sync.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>
