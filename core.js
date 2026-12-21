@@ -168,9 +168,16 @@
   }
   async function reverseLabel(lat, lng) {
     try {
-      var r = await tfetch('https://photon.komoot.io/reverse?limit=1&lat=' + lat + '&lon=' + lng, {}, 6000);
+      var r = await tfetch('https://photon.komoot.io/reverse?limit=1&lat=' + lat + '&lon=' + lng, {}, 5000);
       var f = ((await r.json()).features || [])[0];
-      if (f) { var p = f.properties || {}; return [p.street ? p.street + (p.housenumber ? ', ' + p.housenumber : '') : p.name, p.district || p.locality].filter(Boolean).join(' — '); }
+      if (f) { var p = f.properties || {}; var t = [p.street ? p.street + (p.housenumber ? ', ' + p.housenumber : '') : p.name, p.district || p.locality].filter(Boolean).join(' — '); if (t) return t; }
+    } catch (e) { }
+    try {
+      var n = await tfetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=pt-BR&lat=' + lat + '&lon=' + lng, {}, 6000);
+      var j = await n.json(), a = j.address || {};
+      var rua = a.road || a.pedestrian || a.footway || '';
+      var t2 = [rua ? rua + (a.house_number ? ', ' + a.house_number : '') : (j.name || ''), a.suburb || a.neighbourhood || a.city_district || ''].filter(Boolean).join(' — ');
+      if (t2) return t2;
     } catch (e) { }
     return '';
   }
