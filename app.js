@@ -58,7 +58,7 @@
     await kvSet('sisgeo', d);
     state.sisgeo = d;
     renderStatus();
-    toast('✓ SISGEO ' + how + ': ' + d.H.length + ' hidrantes, ' + d.R.length + ' recursos hídricos, ' + d.A.length + ' postos.', 6000);
+    toast('✓ SISGEO ' + how + ': ' + d.H.length + ' hidrantes, ' + d.R.length + ' recursos hídricos.', 6000);
   }
   function renderStatus() {
     var d = state.sisgeo, el = $('dataStatus'), info = $('syncInfo');
@@ -70,7 +70,7 @@
     }
     var n = daysAgo(d.at), old = n >= 10;
     el.textContent = (old ? '⚠️ ' : '✓ ') + 'SISGEO de ' + fmtDate(d.at).slice(0, 10) + (n > 0 ? ' (' + n + (n === 1 ? ' dia' : ' dias') + ')' : ' (hoje)') + (old ? ' · sincronize de novo' : '');
-    info.textContent = 'Última sincronização: ' + fmtDate(d.at) + ' · ' + d.H.length + ' hidrantes, ' + d.R.length + ' recursos hídricos, ' + d.A.length + ' postos.';
+    info.textContent = 'Última sincronização: ' + fmtDate(d.at) + ' · ' + d.H.length + ' hidrantes, ' + d.R.length + ' recursos hídricos.';
   }
 
   // recebe os dados do favorito "Sincronizar SISGEO" (aba do SISGEO -> esta aba)

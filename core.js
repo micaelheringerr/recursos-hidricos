@@ -80,14 +80,7 @@
       };
       (validCoord(it.lat, it.lng) ? ok : bad).push(it);
     });
-    (data.A || []).forEach(function (o) {
-      var it = {
-        cat: 'posto', icon: '⛽', src: 'SISGEO', confirmado: true,
-        kind: 'Posto de abastecimento', name: o[2] || '', addr: o[4] || '',
-        extra: o[3] ? 'tel. ' + o[3] : '', lat: o[0], lng: o[1], logradouro: o[4]
-      };
-      (validCoord(it.lat, it.lng) ? ok : bad).push(it);
-    });
+    // postos de combustível do SISGEO não são fonte de água: ficam de fora (pedido do Micael)
     return { ok: ok, bad: bad };
   }
 
@@ -284,7 +277,6 @@
       'way' + A + '[waterway~"river|canal|stream"][name];' +
       'nwr' + A + '[emergency~"fire_hydrant|water_tank|suction_point|fire_water_pond"];' +
       'nwr' + A + '[man_made~"water_tower|storage_tank|reservoir_covered|water_well|water_tank"];' +
-      'nwr' + A + '[amenity=fuel];' +
       'way' + A + '[building]["building:levels"~"^([4-9]|[1-9][0-9])$"];' +
       'nwr' + A + '[building~"^(apartments|hospital|school|university|college|industrial|warehouse|hotel)$"];' +
       'nwr' + A + '[landuse=residential][name~"[Cc]ondom|[Rr]esidencial|[Ee]dif"];' +
@@ -317,7 +309,6 @@
     if (t.natural === 'water' || t.landuse === 'reservoir' || t.landuse === 'basin') return { cat: 'agua', icon: '🌊', kind: t.water === 'river' ? 'Rio' : (t.water === 'pond' ? 'Lago/açude' : 'Espelho d\'água') };
     if (t.waterway) return { cat: 'agua', icon: '🌊', kind: t.waterway === 'canal' ? 'Canal' : (t.waterway === 'river' ? 'Rio' : 'Córrego') };
     if (t.man_made) return { cat: 'agua', icon: '🛢️', kind: t.man_made === 'water_well' ? 'Poço' : 'Caixa d\'água / reservatório' };
-    if (t.amenity === 'fuel') return { cat: 'posto', icon: '⛽', kind: 'Posto de combustível' };
     if (t.amenity === 'hospital' || t.building === 'hospital') return { cat: 'rti', icon: '🏥', kind: 'Hospital (provável RTI)' };
     if (/school|college|university/.test(t.amenity || '') || /school|college|university/.test(t.building || '')) return { cat: 'rti', icon: '🏫', kind: 'Escola (pode ter RTI ou piscina)' };
     if (t.building === 'industrial' || t.building === 'warehouse') return { cat: 'rti', icon: '🏭', kind: 'Galpão/indústria (pode ter RTI)' };
@@ -346,7 +337,6 @@
     var out = [];
     var groups = [
       { types: ['swimming_pool', 'water_park'], cat: 'piscina', icon: '🏊', kind: 'Piscina (Google)' },
-      { types: ['gas_station'], cat: 'posto', icon: '⛽', kind: 'Posto de combustível (Google)' },
       { types: ['apartment_building', 'apartment_complex', 'condominium_complex', 'housing_complex'], cat: 'rti', icon: '🏢', kind: 'Condomínio/prédio (verificar RTI)' },
       { types: ['school', 'secondary_school', 'primary_school', 'university', 'hospital', 'shopping_mall', 'hotel'], cat: 'rti', icon: '🏫', kind: 'Edificação grande (verificar RTI/piscina)' }
     ];
@@ -381,7 +371,7 @@
 
     var sis = sisgeoItems(opts.sisgeo);
     items = items.concat(sis.ok);
-    if (!opts.sisgeo) notes.push('Sem dados do SISGEO no aparelho. Use "Sincronizar SISGEO" para incluir hidrantes, RTIs e postos.');
+    if (!opts.sisgeo) notes.push('Sem dados do SISGEO no aparelho. Use "Sincronizar SISGEO" para incluir hidrantes e RTIs.');
 
     progress('Procurando piscinas no satélite e no OpenStreetMap…');
     var osmP = overpass(center, radius); osmP.catch(function () { });
