@@ -137,7 +137,24 @@
       var z = it.thumbZoom && it.thumbZoom < 0.6 ? 20 : 19;
       return 'https://maps.googleapis.com/maps/api/staticmap?center=' + it.lat.toFixed(6) + ',' + it.lng.toFixed(6) + '&zoom=' + z + '&size=480x300&scale=2&maptype=satellite&key=' + encodeURIComponent(key);
     }
-    return RH.esriThumb(it.lat, it.lng, it.thumbZoom || 0.6);
+    return null;
+  }
+  // foto do local montada com os tiles do satélite (o serviço de "export" da Esri anda falhando)
+  function tileMosaic(lat, lng) {
+    var z = 19, n = Math.pow(2, z), base = baseTileUrl();
+    var fx = (lng + 180) / 360 * n, r = lat * Math.PI / 180, fy = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n;
+    var x0 = Math.floor(fx) - 1, y0 = Math.floor(fy) - 1, h = '';
+    for (var dy = 0; dy < 3; dy++) for (var dx = 0; dx < 3; dx++) {
+      var url = base.replace('{z}', z).replace('{x}', x0 + dx).replace('{y}', y0 + dy);
+      h += '<img loading="lazy" alt="" src="' + esc(url) + '" style="left:' + (dx * 256) + 'px;top:' + (dy * 256) + 'px">';
+    }
+    var ox = Math.round((fx - x0) * 256), oy = Math.round((fy - y0) * 256);
+    return '<div class="mosaic" style="left:calc(50% - ' + ox + 'px);top:calc(50% - ' + oy + 'px)">' + h + '</div>';
+  }
+  function baseTileUrl() {
+    var pref = ''; try { pref = localStorage.getItem('rh:base') || ''; } catch (e) { }
+    return /padr/.test(pref) ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+      : 'https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
   }
   function initMap() {
     if (!window.L) { $('map').textContent = 'Mapa indisponível.'; return; }
@@ -280,7 +297,7 @@
       (it.extra ? '<div class="sub">' + esc(it.extra) + '</div>' : '') +
       (it.approx ? '<div class="warn">⚠️ ' + esc(it.approx) + '</div>' : '') +
       '<div class="sub">Fonte: ' + esc(it.src) + (it.confirmado ? '' : ' · conferir no local') + '</div>' +
-      '<div class="pic"><img loading="lazy" alt="Imagem do local" src="' + esc(img) + '"><i></i></div>' +
+      '<div class="pic">' + (img ? '<img loading="lazy" alt="Imagem do local" src="' + esc(img) + '">' : tileMosaic(it.lat, it.lng)) + '<i></i></div>' +
       '<div class="links">' + links + '</div></div></article>';
   }
   function emptyResult() { return { center: null, radius: +$('radius').value || 300, items: [], unresolved: [], beyond: [], notes: [] }; }
