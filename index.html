@@ -10,34 +10,27 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="styles.css?v=22">
+<link rel="stylesheet" href="styles.css?v=23">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img src="icon.svg" alt="" width="28" height="28"><b>Recursos Hídricos</b></div>
-  <button id="btnCfg" class="icon" aria-label="Configurações e sincronização">⚙</button>
-</header>
-
-<section class="search">
-  <form id="form" autocomplete="off">
-    <input id="q" type="search" inputmode="search" placeholder="Endereço do socorro, local ou link do Maps" aria-label="Endereço do socorro">
-    <div class="row">
-      <select id="radius" aria-label="Raio de busca">
-        <option value="150">150 m</option>
-        <option value="300" selected>300 m</option>
-        <option value="500">500 m</option>
-        <option value="700">700 m</option>
-        <option value="1000">1 km</option>
-      </select>
-      <button type="submit" class="primary">Buscar</button>
-    </div>
-    <div class="row">
-      <button type="button" id="btnGps" class="ghost">📍 Onde estou</button>
-      <button type="button" id="btnPick" class="ghost">👆 Marcar no mapa</button>
-    </div>
+  <form id="form" autocomplete="off" class="bar">
+    <img src="icon.svg" alt="" width="26" height="26" class="logo">
+    <input id="q" type="search" inputmode="search" placeholder="Endereço, local ou link do Maps" aria-label="Endereço do socorro">
+    <select id="radius" aria-label="Raio de busca">
+      <option value="150">150m</option>
+      <option value="300" selected>300m</option>
+      <option value="500">500m</option>
+      <option value="700">700m</option>
+      <option value="1000">1km</option>
+    </select>
+    <button type="submit" class="primary sq" aria-label="Buscar" title="Buscar">🔍</button>
+    <button type="button" id="btnGps" class="ghost sq" aria-label="Onde estou" title="Onde estou">📍</button>
+    <button type="button" id="btnPick" class="ghost sq" aria-label="Marcar local do socorro no mapa" title="Marcar local do socorro no mapa">👆</button>
+    <button type="button" id="btnCfg" class="ghost sq" aria-label="Configurações e sincronização" title="Configurações">⚙</button>
   </form>
   <div id="dataStatus" class="status-line"></div>
-</section>
+</header>
 
 <div id="map" aria-label="Mapa"></div>
 
@@ -70,8 +63,8 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="vendor/leaflet.js"></script>
-<script src="core.js?v=22"></script>
-<script src="sync.js?v=22"></script>
-<script src="app.js?v=22"></script>
+<script src="core.js?v=23"></script>
+<script src="sync.js?v=23"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>

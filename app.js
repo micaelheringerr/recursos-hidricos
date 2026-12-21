@@ -222,7 +222,7 @@
     map.on('click', function (e) {
       if (state.pickingWater) { addManual(e.latlng.lat, e.latlng.lng); return; }
       if (!state.picking) return;
-      state.picking = false; $('btnPick').textContent = '👆 Marcar no mapa';
+      state.picking = false; $('btnPick').textContent = '👆';
       runAt({ lat: e.latlng.lat, lng: e.latlng.lng, label: '' });
     });
   }
@@ -255,7 +255,7 @@
     var cands;
     try { cands = await RH.geocode(q, googleKey(), state.center); } catch (e) { cands = []; }
     if (!cands.length) {
-      $('out').innerHTML = '<div class="progress">Não achei esse endereço. Tente com bairro (ex.: "Estr. Rodrigues Caldas 1100, Taquara"), cole um link do Google Maps, use "Onde estou" ou toque em "Marcar no mapa".</div>';
+      $('out').innerHTML = '<div class="progress">Não achei esse endereço. Tente com bairro (ex.: "Estr. Rodrigues Caldas 1100, Taquara"), cole um link do Google Maps, use 📍 (onde estou) ou toque em 👆 e marque o local no mapa.</div>';
       return;
     }
     state.cands = cands;
@@ -338,7 +338,7 @@
   function setPickingWater(on) {
     state.pickingWater = on;
     if (on) toggleGoogleView(false);
-    if (on) { state.picking = false; $('btnPick').textContent = '👆 Marcar no mapa'; }
+    if (on) { state.picking = false; $('btnPick').textContent = '👆'; }
     var label = on ? '✅ Concluir marcação' : '📌 Marcar água no mapa';
     ['btnWater', 'btnWaterMap'].forEach(function (id) { var b = document.getElementById(id); if (b) { b.textContent = label; b.classList.toggle('on', on); } });
     $('map').classList.toggle('picking', on);
@@ -435,8 +435,8 @@
     $('btnPick').addEventListener('click', function () {
       state.picking = !state.picking;
       if (state.picking) setPickingWater(false);
-      this.textContent = state.picking ? '✋ Toque no mapa…' : '👆 Marcar no mapa';
-      if (state.picking) { state.cands = null; toast('Toque no mapa no local do socorro.'); $('map').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      this.textContent = state.picking ? '✋' : '👆';
+      if (state.picking) { state.cands = null; toast('Toque no mapa no local do socorro.', 4000); $('map').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
     });
     $('out').addEventListener('click', function (e) {
       var t = e.target.closest('button'); if (!t) return;
